@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#171717">
+  <title>ChatBuddy</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- FIRST LAUNCH -->
+  <section id="welcomeScreen" class="page-screen overlay hidden">
+    <div class="welcome-card">
+      <div class="welcome-icon">🔐</div>
+      <h1>Welcome to ChatBuddy</h1>
+      <p>Set up your private space before getting started.</p>
+      <h3>Create your security PIN</h3>
+      <input id="setupPinInput" type="password" inputmode="numeric" maxlength="6" placeholder="Create 6-digit PIN" autocomplete="off">
+      <input id="setupConfirmPinInput" type="password" inputmode="numeric" maxlength="6" placeholder="Confirm 6-digit PIN" autocomplete="off">
+      <h3>Secret access method</h3>
+      <label for="setupActivationMethod">Choose your secret gesture</label>
+      <select id="setupActivationMethod">
+        <option value="both">Both Methods</option>
+        <option value="sequence">Number Sequence Only</option>
+        <option value="longpress">Long Press Only</option>
+      </select>
+      <label for="setupSecretSequence">Secret Number Sequence</label>
+      <input id="setupSecretSequence" type="password" inputmode="numeric" maxlength="12" placeholder="Create secret sequence">
+      <label for="setupLongPressKey">Long Press Calculator Key</label>
+      <select id="setupLongPressKey">
+        <option value="0">0</option><option value="1">1</option><option value="2">2</option>
+        <option value="3">3</option><option value="4">4</option><option value="5">5</option>
+        <option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option>
+      </select>
+      <label for="setupLongPressDuration">Long Press Duration</label>
+      <select id="setupLongPressDuration">
+        <option value="2">2 Seconds</option><option value="3">3 Seconds</option>
+        <option value="4">4 Seconds</option><option value="5" selected>5 Seconds</option>
+        <option value="6">6 Seconds</option><option value="8">8 Seconds</option>
+      </select>
+      <button id="completeFirstSetup">Save &amp; Continue</button>
+      <p id="welcomeMessage" class="status"></p>
+    </div>
+  </section>
+
+  <!-- MAIN FRONT APP -->
+  <main id="mainScreen">
+    <header class="topbar">
+      <div class="brand">ChatBuddy</div>
+      <div class="top-actions">
+        <button id="settingsBtn" aria-label="Settings" title="Settings">⚙</button>
+      </div>
+    </header>
+
+    <!-- CALCULATOR -->
+    <section id="calculatorApp" class="app-screen">
+      <div class="calculator">
+        <div class="calc-display">
+          <div id="calcExpression"></div>
+          <div id="calcResult">0</div>
+        </div>
+        <div class="calc-buttons">
+          <button data-calc="AC" class="special">AC</button>
+          <button data-calc="DEL" class="special">DEL</button>
+          <button data-calc="%" class="special">%</button>
+          <button data-calc="/" class="operator">÷</button>
+          <button data-calc="7">7</button><button data-calc="8">8</button><button data-calc="9">9</button><button data-calc="*" class="operator">×</button>
+          <button data-calc="4">4</button><button data-calc="5">5</button><button data-calc="6">6</button><button data-calc="-" class="operator">−</button>
+          <button data-calc="1">1</button><button data-calc="2">2</button><button data-calc="3">3</button><button data-calc="+" class="operator">+</button>
+          <button data-calc="00">00</button><button data-calc="0">0</button><button data-calc=".">.</button><button data-calc="=" class="equal">=</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- CLOCK & TIMER -->
+    <section id="clockApp" class="app-screen page-screen hidden">
+      <div class="utility-header">
+        <h2>Clock &amp; Timer</h2>
+        <button class="secondary" data-go-home>Calculator</button>
+      </div>
+      <div id="clockDisplay">00:00:00</div>
+      <div id="dateDisplay"></div>
+      <div class="timer-controls">
+        <label for="timerInput">Timer duration (minutes)</label>
+        <input id="timerInput" type="number" min="1" max="999" placeholder="Minutes">
+        <button id="startTimer">Start Timer</button>
+        <button id="stopTimer" class="secondary">Stop</button>
+        <div id="timerDisplay">00:00</div>
+      </div>
+    </section>
+
+    <!-- NOTES -->
+    <section id="notesApp" class="app-screen page-screen hidden">
+      <div class="utility-header">
+        <h2>My Notes</h2>
+        <button class="secondary" data-go-home>Calculator</button>
+      </div>
+      <input id="noteTitle" placeholder="Note title">
+      <textarea id="noteContent" placeholder="Write your private note..."></textarea>
+      <button id="saveNote">Save Note</button>
+      <div id="notesList"></div>
+    </section>
+
+    <!-- UTILITY NAVIGATION REMOVED -->
+
+  </main>
+
+  <!-- PIN GATE -->
+  <section id="pinGate" class="overlay hidden">
+    <div class="pin-card">
+      <div class="pin-icon">🔐</div>
+      <h2 id="pinGateTitle">Enter Access PIN</h2>
+      <p id="pinGateDescription">Enter your 6-digit PIN to continue.</p>
+      <input id="accessPinInput" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="6-digit PIN">
+      <input id="confirmPinInput" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="Confirm PIN" class="hidden">
+      <button id="verifyAccessPin">Unlock</button>
+      <button id="cancelPinGate" class="secondary">Cancel</button>
+      <p id="accessPinMessage" class="status"></p>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="settingsScreen" class="page-screen hidden">
+    <header class="settings-header">
+      <h2>Settings</h2>
+    </header>
+    <div id="settingsPanel">
+      <div class="settings-group">
+        <h3>General Settings</h3>
+        <label class="switch-label"><input type="checkbox" id="soundEnabled" checked> Button Sounds</label>
+        <label class="switch-label"><input type="checkbox" id="vibrationEnabled"> Vibration</label>
+      </div>
+      <div class="settings-group">
+        <h3>Theme</h3>
+        <label for="themeSelect">Choose App Theme</label>
+        <select id="themeSelect">
+          <option value="dark">Dark Gold &amp; Charcoal</option>
+          <option value="light">Light Gold &amp; White</option>
+          <option value="system">System Default</option>
+        </select>
+      </div>
+      <div class="settings-group">
+        <h3>Language</h3>
+        <label for="languageSelect">Choose Language</label>
+        <select id="languageSelect">
+          <option value="en">English</option>
+          <option value="hi">हिंदी</option>
+        </select>
+      </div>
+      <button id="saveSettings">Save All Settings</button>
+      <button id="closeSettings" class="secondary">Close Settings</button>
+      <div class="settings-group">
+        <h3>ChatBuddy Account</h3>
+        <button id="googleLogin">Continue with Google</button>
+        <button id="logoutBtn" class="hidden secondary">Logout</button>
+        <p id="authStatus">Not logged in</p>
+        <div id="accountProfile" class="profile-mini hidden">
+          <img id="accountPhoto" alt="" class="avatar hidden">
+          <div>
+            <strong id="accountName"></strong>
+            <span id="accountUsername"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- USERNAME REGISTRATION -->
+  <section id="usernameScreen" class="overlay hidden">
+    <div class="pin-card username-card">
+      <div class="pin-icon">👤</div>
+      <h2>Create your ChatBuddy username</h2>
+      <p>Choose a unique username. It cannot be changed later. Your email stays private.</p>
+      <div class="username-preview" id="usernamePreview">@your_username</div>
+      <input id="usernameInput" type="text" maxlength="20" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="e.g. shubham_123">
+      <p class="hint">3–20 characters: lowercase letters, numbers and underscore.</p>
+      <button id="saveUsernameBtn">Save Username</button>
+      <p id="usernameMessage" class="status"></p>
+      <button id="usernameLogoutBtn" class="secondary">Logout</button>
+    </div>
+  </section>
+
+  <!-- PRIVATE SPACE -->
+  <section id="privateScreen" class="page-screen hidden">
+    <header class="chat-header">
+      <div>
+        <h2>ChatBuddy</h2>
+        <p>Private Space</p>
+      </div>
+      <div class="header-actions">
+        <button id="privateSettingsBtn" class="secondary" aria-label="Private settings">⚙</button>
+        <button id="closePrivate">Lock</button>
+      </div>
+    </header>
+    <div class="private-content">
+      <div class="profile-row">
+        <img id="privatePhoto" class="avatar hidden" alt="">
+        <div>
+          <h2 id="privateWelcome">Welcome to your Private Space</h2>
+          <p id="privateUsername"></p>
+        </div>
+      </div>
+      <p>Choose where you want to go.</p>
+      <button id="openChat">Private Chat</button>
+      <button id="openRoom">Private Rooms</button>
+    </div>
+  </section>
+
+  <!-- PRIVATE ACCESS SETTINGS -->
+  <section id="privateSettingsScreen" class="page-screen hidden">
+    <header class="settings-header utility-header">
+      <h2>Private Space Settings</h2>
+      <button id="closePrivateSettings" class="secondary">Back</button>
+    </header>
+    <div class="settings-group">
+      <h3>Choose Front App</h3>
+      <label for="frontAppSelect">What should ChatBuddy open first?</label>
+      <select id="frontAppSelect">
+        <option value="calculator">Calculator</option>
+        <option value="notes">Notes</option>
+        <option value="clock">Clock &amp; Timer</option>
+      </select>
+      <p class="hint">This choice controls which screen appears when ChatBuddy opens.</p>
+      <button id="saveFrontApp">Save Front App</button>
+      <p id="frontAppMessage" class="status"></p>
+    </div>
+    <div class="settings-group">
+      <h3>Change Security PIN (optional)</h3>
+      <input id="currentPrivatePin" type="password" inputmode="numeric" maxlength="6" placeholder="Current 6-digit PIN">
+      <input id="newPrivatePin" type="password" inputmode="numeric" maxlength="6" placeholder="New 6-digit PIN">
+      <input id="confirmPrivatePin" type="password" inputmode="numeric" maxlength="6" placeholder="Confirm new PIN">
+    </div>
+    <div class="settings-group">
+      <h3>Secret Access Method</h3>
+      <label for="privateActivationMethod">Choose your secret gesture</label>
+      <select id="privateActivationMethod">
+        <option value="both">Both Methods</option>
+        <option value="sequence">Number Sequence Only</option>
+        <option value="longpress">Long Press Only</option>
+      </select>
+      <label for="privateSecretSequence">Secret Number Sequence</label>
+      <input id="privateSecretSequence" type="password" inputmode="numeric" maxlength="12" placeholder="3–12 digit sequence">
+      <label for="privateLongPressKey">Long Press Calculator Key</label>
+      <select id="privateLongPressKey">
+        <option value="0">0</option><option value="1">1</option><option value="2">2</option>
+        <option value="3">3</option><option value="4">4</option><option value="5">5</option>
+        <option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option>
+      </select>
+      <label for="privateLongPressDuration">Long Press Duration</label>
+      <select id="privateLongPressDuration">
+        <option value="2">2 Seconds</option>
+        <option value="3">3 Seconds</option>
+        <option value="4">4 Seconds</option>
+        <option value="5">5 Seconds</option>
+        <option value="6">6 Seconds</option>
+        <option value="8">8 Seconds</option>
+      </select>
+    </div>
+    <button id="savePrivateSettings">Save Private Settings</button>
+    <p id="privateSettingsMessage" class="status"></p>
+  </section>
+
+  <!-- PRIVATE CHAT -->
+  <section id="chatScreen" class="page-screen hidden">
+    <header class="chat-header">
+      <div>
+        <h2>ChatBuddy</h2>
+        <p>Private Chat</p>
+      </div>
+      <button id="closeChat">Back</button>
+    </header>
+    <div id="chatHome">
+      <div class="chat-search-area">
+        <h3>Find People</h3>
+        <p>Search by ChatBuddy username only. Email is private.</p>
+        <input id="userSearchInput" maxlength="21" autocapitalize="none" placeholder="@username">
+        <button id="searchUsersBtn">Search</button>
+        <div id="searchMessage" class="status"></div>
+        <div id="searchResults"></div>
+      </div>
+      <div class="conversation-area">
+        <h3>Your Conversations</h3>
+        <div id="conversationList">
+          <p class="chat-empty">Your conversations will appear here.</p>
+        </div>
+      </div>
+    </div>
+    <div id="activeChat" class="hidden">
+      <div class="active-chat-header">
+        <button id="backToChats" class="secondary">←</button>
+        <img id="activeChatPhoto" class="avatar hidden" alt="">
+        <div>
+          <h3 id="activeChatName">Chat</h3>
+          <p id="activeChatStatus">Private conversation</p>
+        </div>
+      </div>
+      <div id="chatMessages"></div>
+      <div class="chat-composer">
+        <input id="chatInput" maxlength="2000" placeholder="Write a message...">
+        <button id="sendMessage">Send</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- PRIVATE ROOMS -->
+  <section id="roomScreen" class="page-screen hidden">
+    <header class="chat-header">
+      <div>
+        <h2>ChatBuddy</h2>
+        <p>Private Rooms</p>
+      </div>
+      <button id="closeRoom" class="secondary">Back</button>
+    </header>
+
+    <div class="room-content">
+
+      <!-- CREATE / JOIN ROOM -->
+      <div class="room-intro">
+        <h2>Your Private Room</h2>
+        <p>Create a room or join one using a room code.</p>
+      </div>
+
+      <div class="room-actions">
+        <button id="createRoom">Create Room</button>
+        <label for="roomCode">Have a room code?</label>
+        <input id="roomCode" maxlength="8"
+          autocapitalize="characters"
+          placeholder="Enter 8-character room code">
+        <button id="joinRoom">Join Room</button>
+      </div>
+
+      <div id="roomStatus" class="status"></div>
+
+      <!-- ACTIVE ROOM CHAT -->
+      <div id="roomPanel" class="hidden">
+
+        <div class="room-chat-header">
+          <div class="room-avatar">👥</div>
+          <div class="room-user-info">
+            <h3 id="roomTitle">Private Room</h3>
+            <p>Private group chat</p>
+          </div>
+          <button id="leaveRoom" class="secondary room-leave-btn">
+            Leave
+          </button>
+        </div>
+
+        <!-- ROOM CODE: AVAILABLE UNDER ROOM INFO -->
+        <details class="room-info">
+          <summary>Room information &amp; invite code</summary>
+          <p id="roomCodeDisplay"></p>
+        </details>
+
+        <!-- MESSAGES -->
+        <div id="roomMessages"></div>
+
+        <!-- MESSAGE INPUT -->
+        <div class="chat-composer">
+          <input id="roomInput" maxlength="2000"
+            placeholder="Message room...">
+          <button id="sendRoomMessage">Send</button>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>
