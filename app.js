@@ -726,28 +726,67 @@ async function searchUser() {
 }
 
 /* Realtime private chat */
-function conversationIdFor(a,b) { return [a,b].sort().join("_"); }
-async function openConversation(otherUid,profile) {
+function conversationIdFor(a,b) {
+  return [a,b].sort().join("_");
+}
+
+async function openConversation(otherUid, profile) {
   if (!firebaseReady || !currentUser) return;
-  const id = conversationIdFor(currentUser.uid,otherUid), ref = doc(db,"conversations",id);
+
   try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) await setDoc(ref,{
-      participants:[currentUser.uid,otherUid],lastMessage:"",updatedAt:serverTimestamp()
+    const q = query(
+      collection(db, "conversations"),
+      where("participants", "array-contains", currentUser.uid),
+      limit(500)
+    );
+
+    const existingChats = await getDocs(q);
+
+    const existingChat = existingChats.docs.find(item => {
+      const participants = item.data().participants || [];
+      return participants.includes(otherUid);
     });
+
+    let id;
+
+    if (existingChat) {
+      id = existingChat.id;
+    } else {
+      id = conversationIdFor(currentUser.uid, otherUid);
+
+      await setDoc(doc(db, "conversations", id), {
+        participants: [currentUser.uid, otherUid].sort(),
+        lastMessage: "",
+        updatedAt: serverTimestamp()
+      });
+    }
+
     activeConversationId = id;
-    activeOtherUser = {uid:otherUid,...profile};
-    setText("activeChatName",profile.displayName || "ChatBuddy user");
-    setText("activeChatStatus","@" + profile.username);
+    activeOtherUser = {uid: otherUid, ...profile};
+
+    setText("activeChatName", profile.displayName || "ChatBuddy user");
+    setText("activeChatStatus", "@" + profile.username);
+
     if (profile.photoURL && $("activeChatPhoto")) {
-      $("activeChatPhoto").src = profile.photoURL; setHidden("activeChatPhoto",false);
-    } else setHidden("activeChatPhoto",true);
-    setHidden("chatHome",true); setHidden("activeChat",false);
+      $("activeChatPhoto").src = profile.photoURL;
+      setHidden("activeChatPhoto", false);
+    } else {
+      setHidden("activeChatPhoto", true);
+    }
+
+    setHidden("chatHome", true);
+    setHidden("activeChat", false);
+
     listenToMessages(id);
+
   } catch (error) {
-    console.error(error); setText("searchMessage","Could not open chat: " + error.message);
+    console.error("Open conversation error:", error);
+    setText("searchMessage",
+      "Could not open chat: " + error.message
+    );
   }
 }
+
 function listenToMessages(id) {
   if (chatUnsubscribe) chatUnsubscribe();
   if (!$("chatMessages")) return;
