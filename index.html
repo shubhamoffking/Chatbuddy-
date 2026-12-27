@@ -1,12 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-MZWMVB3K"></script>
-<script>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#171717">
@@ -275,14 +269,21 @@
         <h2>ChatBuddy</h2>
         <p>Private Chat</p>
       </div>
-      <button id="closeChat">Back</button>
+      <div class="header-actions">
+        <button id="openStatusScreen" class="secondary" type="button">Status</button>
+        <button id="closeChat" type="button">Back</button>
+      </div>
     </header>
     <div id="chatHome">
       <div class="chat-search-area">
-        <h3>Find People</h3>
+        <div class="find-people-heading">
+          <h3>Search User by Username</h3>
+          <button id="toggleUserSearch" class="search-icon-button" type="button" aria-label="Search users" title="Search users">⌕</button>
+        </div>
         <p>Search by ChatBuddy username only. Email is private.</p>
-        <input id="userSearchInput" maxlength="21" autocapitalize="none" placeholder="@username">
-        <button id="searchUsersBtn">Search</button>
+        <div id="userSearchPanel" class="user-search-panel hidden">
+          <input id="userSearchInput" type="text" inputmode="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="20" placeholder="Enter username, e.g. ankit_123">
+        </div>
         <div id="searchMessage" class="status"></div>
         <div id="searchResults"></div>
       </div>
@@ -302,10 +303,48 @@
           <p id="activeChatStatus">Private conversation</p>
         </div>
       </div>
+      <p id="typingIndicator" class="typing-indicator" aria-live="polite"></p>
       <div id="chatMessages"></div>
       <div class="chat-composer">
         <input id="chatInput" maxlength="2000" placeholder="Write a message...">
         <button id="sendMessage">Send</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- SEPARATE STATUS SCREEN -->
+  <section id="statusScreen" class="page-screen hidden">
+    <header class="chat-header">
+      <div>
+        <h2>ChatBuddy</h2>
+        <p>Status</p>
+      </div>
+      <button id="closeStatusScreen" class="secondary" type="button">Back</button>
+    </header>
+    <section class="status-page-card">
+      <div class="status-heading"><h3>My Status</h3><span>Visible for 24 hours</span></div>
+      <button id="showAddStatus" class="add-status-button" type="button">＋ Add Status</button>
+      <div id="statusComposePanel" class="status-compose-panel hidden">
+        <label for="statusTextInput">Write something</label>
+        <textarea id="statusTextInput" maxlength="300" placeholder="What's on your mind? (optional if you add a photo)"></textarea>
+        <label class="status-file-label" for="statusImageInput">＋ Choose photo</label>
+        <input id="statusImageInput" type="file" accept="image/*" hidden>
+        <label class="status-file-label" for="statusVideoInput">＋ Choose video (max 30 seconds)</label>
+        <input id="statusVideoInput" type="file" accept="video/*" hidden>
+        <p id="selectedStatusPhoto" class="hint">No photo or video selected</p>
+        <button id="postStatusBtn" type="button">Post Status</button>
+        <button id="cancelAddStatus" class="secondary" type="button">Cancel</button>
+      </div>
+      <p id="statusMessage" class="status"></p>
+    </section>
+    <section class="status-page-card">
+      <div class="status-heading"><h3>Recent Updates</h3><span>From your contacts</span></div>
+      <div id="statusFeed" class="status-feed"><p class="chat-empty">Loading statuses…</p></div>
+    </section>
+    <div id="statusViewer" class="status-viewer hidden" role="dialog" aria-modal="true">
+      <div class="status-viewer-card">
+        <button id="closeStatusViewer" class="secondary" type="button">Close</button>
+        <div id="statusViewerContent"></div>
       </div>
     </div>
   </section>

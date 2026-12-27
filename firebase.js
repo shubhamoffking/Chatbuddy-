@@ -25,8 +25,17 @@ import {
   onSnapshot,
   serverTimestamp,
   limit,
-  writeBatch
+  writeBatch,
+  updateDoc,
+  arrayUnion,
+  documentId,
+  startAt,
+  endAt
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+
+import { getDatabase, ref, set, onValue, onDisconnect, serverTimestamp as rtdbServerTimestamp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
+import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-storage.js";
+import { deleteDoc } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyB8e-4TyexOIeNzVQDEYkO_cAABQS5F2wc",
@@ -41,6 +50,8 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+const rtdb = getDatabase(app, "https://onlytwo-906aa-default-rtdb.asia-southeast1.firebasedatabase.app");
+const storage = getStorage(app);
 
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({
@@ -51,6 +62,12 @@ export {
   app,
   auth,
   db,
+  rtdb, storage, storageRef, uploadBytes, getDownloadURL, deleteDoc,
+  ref,
+  set,
+  onValue,
+  onDisconnect,
+  rtdbServerTimestamp,
   googleProvider,
   signInWithPopup,
   signInWithRedirect,
@@ -69,7 +86,12 @@ export {
   onSnapshot,
   serverTimestamp,
   limit,
-  writeBatch
+  writeBatch,
+  updateDoc,
+  arrayUnion,
+  documentId,
+  startAt,
+  endAt
 };
 
 console.log("ChatBuddy Firebase initialized.");
