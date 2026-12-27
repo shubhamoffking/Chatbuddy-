@@ -6,7 +6,10 @@ let auth, db, googleProvider;
 let signInWithPopup, signInWithRedirect, getRedirectResult;
 let onAuthStateChanged, signOut;
 let doc, getDoc, setDoc, collection, query, where, getDocs, addDoc;
-let orderBy, onSnapshot, serverTimestamp, limit, writeBatch;
+let orderBy, onSnapshot, serverTimestamp, limit, writeBatch, updateDoc, arrayUnion, documentId, startAt, endAt;
+let rtdb, rtdbRef, rtdbSet, rtdbOnValue, rtdbOnDisconnect, storage, storageRef, uploadBytes, getDownloadURL, deleteDoc;
+let presenceUnsubscribe = null, typingUnsubscribe = null, typingTimer = null, typingStopTimer = null;
+let userSearchTimer = null, userSearchRequest = 0, isSendingMessage = false;
 let firebaseReady = false, firebaseLoadError = null;
 
 try {
@@ -15,14 +18,15 @@ try {
     auth, db, googleProvider, signInWithPopup, signInWithRedirect,
     getRedirectResult, onAuthStateChanged, signOut, doc, getDoc, setDoc,
     collection, query, where, getDocs, addDoc, orderBy, onSnapshot,
-    serverTimestamp, limit, writeBatch
+    serverTimestamp, limit, writeBatch, updateDoc, arrayUnion, documentId, startAt, endAt, rtdb, ref: rtdbRef, set: rtdbSet,
+    onValue: rtdbOnValue, onDisconnect: rtdbOnDisconnect, storage, storageRef, uploadBytes, getDownloadURL, deleteDoc
   } = fb);
 
   const required = [
     signInWithPopup, signInWithRedirect, getRedirectResult,
     onAuthStateChanged, signOut, doc, getDoc, setDoc, collection,
     query, where, getDocs, addDoc, orderBy, onSnapshot,
-    serverTimestamp, limit, writeBatch
+    serverTimestamp, limit, writeBatch, updateDoc, arrayUnion, documentId, startAt, endAt, rtdbRef, rtdbSet, rtdbOnValue, rtdbOnDisconnect, storageRef, uploadBytes, getDownloadURL, deleteDoc
   ];
   if (!auth || !db || !googleProvider ||
       required.some(fn => typeof fn !== "function")) {
@@ -54,7 +58,7 @@ let clockInterval = null, longPressTimer = null, longPressTriggered = false;
 let pinStage = "unlock", sequenceBuffer = "", notes = [], audioContext = null;
 let currentLanguage = "en", currentTheme = "dark";
 let activeConversationId = null, activeOtherUser = null;
-let chatUnsubscribe = null, conversationUnsubscribe = null;
+let chatUnsubscribe = null, conversationUnsubscribe = null, statusUnsubscribe = null, conversationRenderToken = 0;
 let roomMessagesUnsubscribe = null, activeRoomCode = null, currentRoom = null;
 
 const translations = {
@@ -218,7 +222,7 @@ $("saveSettings")?.addEventListener("click", () => {
 
 const screenIds = [
   "mainScreen","settingsScreen","privateScreen","privateSettingsScreen",
-  "chatScreen","roomScreen","pinGate","welcomeScreen","usernameScreen"
+  "chatScreen","statusScreen","roomScreen","pinGate","welcomeScreen","usernameScreen"
 ];
 function hideAllScreens() { screenIds.forEach(id => setHidden(id, true)); }
 function showScreen(id) {
@@ -632,6 +636,7 @@ if (firebaseReady) {
     updateAuthStatus();
     if (user) {
       try {
+        startPresence(user);
         await loadOrRegisterProfile(user);
         if (currentProfile) {
           setHidden("usernameScreen",true);
@@ -642,6 +647,7 @@ if (firebaseReady) {
         setText("authStatus","Profile error: " + error.message);
       }
     } else {
+      stopPresence();
       setHidden("usernameScreen",true);
     }
   });
@@ -651,6 +657,41 @@ if (firebaseReady) {
       setText("authStatus","Google sign-in error: " + error.message);
     }
   });
+}
+
+/* Realtime presence: one user-owned node; disconnect writes offline. */
+function startPresence(user) {
+  if (!rtdb || !user) return;
+  const node = rtdbRef(rtdb, `status/${user.uid}`);
+  try {
+    rtdbOnDisconnect(node).set({ state: "offline", lastChanged: Date.now() }).catch(console.warn);
+    rtdbSet(node, { state: "online", lastChanged: Date.now() }).catch(error => console.warn("Presence:", error));
+  } catch (error) { console.warn("Presence setup:", error); }
+}
+function stopPresence() {
+  if (!rtdb || !currentUser) return;
+  rtdbSet(rtdbRef(rtdb, `status/${currentUser.uid}`), { state: "offline", lastChanged: Date.now() }).catch(()=>{});
+}
+function watchPresence(uid) {
+  if (presenceUnsubscribe) { presenceUnsubscribe(); presenceUnsubscribe = null; }
+  if (!rtdb || !uid) return;
+  presenceUnsubscribe = rtdbOnValue(rtdbRef(rtdb, `status/${uid}`), snap => {
+    const state = snap.val()?.state === "online" ? "Online" : "Offline";
+    const label = activeOtherUser?.username ? `@${activeOtherUser.username} · ${state}` : state;
+    setText("activeChatStatus", label);
+  }, error => console.warn("Presence listener:", error));
+}
+function setTyping(isTyping) {
+  if (!rtdb || !currentUser || !activeConversationId) return;
+  rtdbSet(rtdbRef(rtdb, `typing/${activeConversationId}/${currentUser.uid}`), !!isTyping).catch(()=>{});
+}
+function watchTyping() {
+  if (typingUnsubscribe) { typingUnsubscribe(); typingUnsubscribe = null; }
+  if (!rtdb || !activeConversationId || !activeOtherUser) return;
+  typingUnsubscribe = rtdbOnValue(rtdbRef(rtdb, `typing/${activeConversationId}/${activeOtherUser.uid}`), snap => {
+    if (snap.val() === true) setText("typingIndicator", "Typing…");
+    else setText("typingIndicator", "");
+  }, error => console.warn("Typing listener:", error));
 }
 
 /* Private Space */
@@ -664,6 +705,7 @@ function requireLogin(destination) {
     alert("Please login with Google first.");
     showScreen("settingsScreen"); return false;
   }
+  startPresence(currentUser);
   if (!currentProfile) {
     setText("usernameMessage","Please create your username first.");
     setHidden("usernameScreen",false); return false;
@@ -671,24 +713,70 @@ function requireLogin(destination) {
   showScreen(destination); return true;
 }
 $("openChat")?.addEventListener("click",() => {
-  if (requireLogin("chatScreen")) loadConversations();
+  if (requireLogin("chatScreen")) { loadConversations(); }
 });
 $("openRoom")?.addEventListener("click",() => requireLogin("roomScreen"));
-$("closeChat")?.addEventListener("click",() => { closeChatView(); showScreen("privateScreen"); });
+$("closeChat")?.addEventListener("click",() => { closeChatView(); if(statusUnsubscribe){statusUnsubscribe();statusUnsubscribe=null;} if(conversationUnsubscribe){conversationUnsubscribe();conversationUnsubscribe=null;} showScreen("privateScreen"); });
+$("openStatusScreen")?.addEventListener("click", () => { showScreen("statusScreen"); loadStatuses(); });
+$("closeStatusScreen")?.addEventListener("click", () => { if(statusUnsubscribe){statusUnsubscribe();statusUnsubscribe=null;} setHidden("statusComposePanel",true); showScreen("chatScreen"); });
+$("showAddStatus")?.addEventListener("click", () => { setHidden("statusComposePanel",false); $("statusTextInput")?.focus(); });
+$("cancelAddStatus")?.addEventListener("click", () => { setHidden("statusComposePanel",true); setText("statusMessage",""); });
+$("statusImageInput")?.addEventListener("change", () => {
+  const f=$("statusImageInput")?.files?.[0];
+  if (f) { $("statusVideoInput").value=""; setText("selectedStatusPhoto",f.name); }
+  else setText("selectedStatusPhoto","No photo or video selected");
+});
+$("statusVideoInput")?.addEventListener("change", async () => {
+  const input=$("statusVideoInput"), f=input?.files?.[0];
+  if (!f) { setText("selectedStatusPhoto","No photo or video selected"); return; }
+  $("statusImageInput").value="";
+  if (!f.type.startsWith("video/")) { input.value=""; setText("selectedStatusPhoto","Please choose a video file."); return; }
+  if (f.size > 30*1024*1024) { input.value=""; setText("selectedStatusPhoto","Video must be 30 MB or smaller."); return; }
+  const url=URL.createObjectURL(f), probe=document.createElement("video"); probe.preload="metadata"; probe.src=url;
+  probe.onloadedmetadata=()=>{ URL.revokeObjectURL(url); if (probe.duration > 30.05) { input.value=""; setText("selectedStatusPhoto","Video is longer than 30 seconds. Please trim it first."); } else setText("selectedStatusPhoto",f.name+" · "+Math.ceil(probe.duration)+" sec"); };
+  probe.onerror=()=>{ URL.revokeObjectURL(url); input.value=""; setText("selectedStatusPhoto","Could not read this video. Try another file."); };
+});
 $("closeRoom")?.addEventListener("click",() => { leaveRoomListeners(); showScreen("privateScreen"); });
 $("backToChats")?.addEventListener("click",closeChatView);
 
 function closeChatView() {
   if (chatUnsubscribe) { chatUnsubscribe(); chatUnsubscribe = null; }
+  if (presenceUnsubscribe) { presenceUnsubscribe(); presenceUnsubscribe = null; }
+  if (typingUnsubscribe) { typingUnsubscribe(); typingUnsubscribe = null; }
+  clearTimeout(typingStopTimer);
+  setTyping(false);
   activeConversationId = null; activeOtherUser = null;
   setHidden("activeChat",true);
   setHidden("chatHome",false);
 }
 
-/* Search by username only */
-$("searchUsersBtn")?.addEventListener("click",searchUser);
-$("userSearchInput")?.addEventListener("keydown",e => { if (e.key === "Enter") searchUser(); });
+/* Search by username prefix (e.g. "an" finds ankit, ananya, etc.) */
+$("toggleUserSearch")?.addEventListener("click", () => {
+  const panel = $("userSearchPanel");
+  const opening = panel?.classList.contains("hidden");
+  setHidden("userSearchPanel", !opening);
+  if (opening) $("userSearchInput")?.focus();
+  else {
+    if ($("userSearchInput")) $("userSearchInput").value = "";
+    if ($("searchResults")) $("searchResults").innerHTML = "";
+    setText("searchMessage", "");
+  }
+});
+$("userSearchInput")?.addEventListener("input", () => {
+  clearTimeout(userSearchTimer);
+  const value = $("userSearchInput").value.trim();
+  if (!value) {
+    if ($("searchResults")) $("searchResults").innerHTML = "";
+    setText("searchMessage", "");
+    return;
+  }
+  userSearchTimer = setTimeout(searchUser, 300);
+});
+$("userSearchInput")?.addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); clearTimeout(userSearchTimer); searchUser(); }
+});
 async function searchUser() {
+  const requestId = ++userSearchRequest;
   if (!firebaseReady) { setText("searchMessage","Firebase is unavailable."); return; }
   const raw = $("userSearchInput")?.value.trim().replace(/^@/,"").toLowerCase() || "";
   setText("searchMessage","");
@@ -696,30 +784,41 @@ async function searchUser() {
   if (!currentUser || !currentProfile) {
     setText("searchMessage","Login and create your username first."); return;
   }
-  if (!/^[a-z0-9_]{3,20}$/.test(raw)) {
-    setText("searchMessage","Enter a valid username (3–20 characters)."); return;
+  if (!/^[a-z0-9_]{1,20}$/.test(raw)) {
+    setText("searchMessage","Type at least 1 letter of a username."); return;
   }
-  if (raw === currentProfile.username) { setText("searchMessage","That is your own username."); return; }
   setText("searchMessage","Searching...");
   try {
-    const reservation = await getDoc(doc(db,"usernames",raw));
-    if (!reservation.exists()) { setText("searchMessage","No user found with @" + raw); return; }
-    const uid = reservation.data().uid;
-    const profileSnap = await getDoc(doc(db,"users",uid));
-    if (!profileSnap.exists()) { setText("searchMessage","Profile not available."); return; }
-    const profile = profileSnap.data();
-    const wrap = document.createElement("div"); wrap.className = "search-result";
-    if (profile.photoURL) {
-      const img = document.createElement("img"); img.className = "avatar"; img.src = profile.photoURL; img.alt = ""; wrap.appendChild(img);
+    const matches = await getDocs(query(
+      collection(db,"usernames"),
+      orderBy(documentId()),
+      startAt(raw),
+      endAt(raw + "\uf8ff"),
+      limit(20)
+    ));
+    if (requestId !== userSearchRequest) return;
+    if (matches.empty) { setText("searchMessage","No usernames starting with @" + raw); return; }
+    let shown = 0;
+    for (const reservation of matches.docs) {
+      const uid = reservation.data().uid;
+      if (!uid || uid === currentUser.uid) continue;
+      const profileSnap = await getDoc(doc(db,"users",uid));
+      if (requestId !== userSearchRequest) return;
+      if (!profileSnap.exists()) continue;
+      const profile = profileSnap.data();
+      const wrap = document.createElement("div"); wrap.className = "search-result";
+      if (profile.photoURL) {
+        const img = document.createElement("img"); img.className = "avatar"; img.src = profile.photoURL; img.alt = ""; wrap.appendChild(img);
+      }
+      const info = document.createElement("div"); info.className = "grow";
+      const name = document.createElement("strong"); name.textContent = profile.displayName || "ChatBuddy user";
+      const uname = document.createElement("small"); uname.textContent = "@" + (profile.username || reservation.id);
+      info.append(name,uname);
+      const button = document.createElement("button"); button.textContent = "Message";
+      button.addEventListener("click",() => openConversation(uid,profile));
+      wrap.append(info,button); $("searchResults")?.appendChild(wrap); shown++;
     }
-    const info = document.createElement("div"); info.className = "grow";
-    const name = document.createElement("strong"); name.textContent = profile.displayName || "ChatBuddy user";
-    const uname = document.createElement("small"); uname.textContent = "@" + profile.username;
-    info.append(name,uname);
-    const button = document.createElement("button"); button.textContent = "Message";
-    button.addEventListener("click",() => openConversation(uid,profile));
-    wrap.append(info,button); $("searchResults")?.appendChild(wrap);
-    setText("searchMessage","");
+    setText("searchMessage", shown ? `${shown} user(s) found. Showing up to 20 matches.` : "No other users found.");
   } catch (error) {
     console.error(error); setText("searchMessage","Search failed: " + error.message);
   }
@@ -777,6 +876,8 @@ async function openConversation(otherUid, profile) {
     setHidden("chatHome", true);
     setHidden("activeChat", false);
 
+    watchPresence(otherUid);
+    watchTyping();
     listenToMessages(id);
 
   } catch (error) {
@@ -796,10 +897,26 @@ function listenToMessages(id) {
     const box = $("chatMessages"); if (!box) return;
     box.innerHTML = "";
     snapshot.forEach(item => {
-      const data = item.data(), bubble = document.createElement("div");
+      const data = item.data();
+      if (data.senderId !== currentUser.uid && !(data.readBy || []).includes(currentUser.uid)) {
+        updateDoc(doc(db, "conversations", id, "messages", item.id), { readBy: arrayUnion(currentUser.uid) }).catch(()=>{});
+      }
+      const bubble = document.createElement("div");
       bubble.className = "message-bubble " + (data.senderId === currentUser.uid ? "sent" : "received");
       const message = document.createElement("div"); message.textContent = data.text || "";
-      bubble.appendChild(message); box.appendChild(bubble);
+      bubble.appendChild(message);
+      const meta = document.createElement("div"); meta.className = "message-meta";
+      const sentAt = data.createdAt?.toDate ? data.createdAt.toDate() : null;
+      const timeText = sentAt ? sentAt.toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}) : "Sending…";
+      if (data.senderId === currentUser.uid) {
+        const read = Array.isArray(data.readBy) && activeOtherUser && data.readBy.includes(activeOtherUser.uid);
+        meta.textContent = `${timeText} · ${read ? "✓✓ Read" : "✓ Sent"}`;
+        if (read) meta.classList.add("read-tick");
+      } else {
+        meta.textContent = timeText;
+      }
+      bubble.appendChild(meta);
+      box.appendChild(bubble);
     });
     box.scrollTop = box.scrollHeight;
   },error => {
@@ -810,42 +927,66 @@ $("sendMessage")?.addEventListener("click",sendMessage);
 $("chatInput")?.addEventListener("keydown",e => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
 });
+$("chatInput")?.addEventListener("input", () => {
+  setTyping(true); clearTimeout(typingStopTimer);
+  typingStopTimer = setTimeout(() => setTyping(false), 1400);
+});
 async function sendMessage() {
-  const input = $("chatInput"), message = input?.value.trim();
-  if (!firebaseReady || !message || !activeConversationId || !currentUser) return;
+  const input = $("chatInput"), button = $("sendMessage"), message = input?.value.trim();
+  if (!firebaseReady || !message || !activeConversationId || !currentUser || isSendingMessage) return;
   if (message.length > 2000) { alert("Message is too long."); return; }
+  isSendingMessage = true;
+  if (button) button.disabled = true;
   const id = activeConversationId, conversationRef = doc(db,"conversations",id);
+  input.value = "";
   try {
     await addDoc(collection(db,"conversations",id,"messages"),{
       senderId:currentUser.uid,text:message,createdAt:serverTimestamp()
     });
     await setDoc(conversationRef,{lastMessage:message,updatedAt:serverTimestamp()},{merge:true});
-    input.value = "";
+    setTyping(false);
   } catch (error) {
-    console.error(error); alert("Message not sent: " + error.message);
+    console.error(error);
+    input.value = message;
+    alert("Message not sent: " + error.message);
+  } finally {
+    isSendingMessage = false;
+    if (button) button.disabled = false;
   }
 }
 function loadConversations() {
   if (!firebaseReady || !currentUser) return;
   if (conversationUnsubscribe) conversationUnsubscribe();
-  const q = query(collection(db,"conversations"),where("participants","array-contains",currentUser.uid),limit(50));
+  const renderToken = ++conversationRenderToken;
+  const q = query(collection(db,"conversations"),where("participants","array-contains",currentUser.uid),limit(100));
   conversationUnsubscribe = onSnapshot(q,async snap => {
-    const list = $("conversationList"); if (!list) return;
+    const list = $("conversationList"); if (!list || renderToken !== conversationRenderToken) return;
     list.innerHTML = "";
     if (snap.empty) {
       list.innerHTML = '<p class="chat-empty">No conversations yet. Search a username to start chatting.</p>';
       return;
     }
-    const ordered = [...snap.docs].sort((a,b) =>
-      (b.data().updatedAt?.toMillis?.() || 0) - (a.data().updatedAt?.toMillis?.() || 0)
-    );
-    for (const item of ordered) {
+    // If old data contains multiple conversation docs for the same pair, show only the newest one.
+    const uniqueByUser = new Map();
+    for (const item of snap.docs) {
       const data = item.data(), otherUid = (data.participants || []).find(uid => uid !== currentUser.uid);
       if (!otherUid) continue;
+      const previous = uniqueByUser.get(otherUid);
+      const updated = data.updatedAt?.toMillis?.() || 0;
+      const previousUpdated = previous?.data?.updatedAt?.toMillis?.() || 0;
+      if (!previous || updated > previousUpdated) uniqueByUser.set(otherUid,{item,data,updated});
+    }
+    const ordered = [...uniqueByUser.values()].sort((a,b) => b.updated-a.updated);
+    for (const entry of ordered) {
+      if (renderToken !== conversationRenderToken) return;
+      const {item,data} = entry;
+      const otherUid = (data.participants || []).find(uid => uid !== currentUser.uid);
       try {
         const ps = await getDoc(doc(db,"users",otherUid));
+        if (renderToken !== conversationRenderToken) return;
         if (!ps.exists()) continue;
         const p = ps.data(), row = document.createElement("div"); row.className = "conversation-item";
+        row.dataset.search = `${p.displayName || ""} ${p.username || ""}`.toLowerCase();
         if (p.photoURL) {
           const img = document.createElement("img"); img.className = "avatar"; img.src = p.photoURL; img.alt = ""; row.appendChild(img);
         }
@@ -858,10 +999,78 @@ function loadConversations() {
         row.append(info,open); list.appendChild(row);
       } catch (error) { console.warn(error); }
     }
+    if (!list.children.length) list.innerHTML = '<p class="chat-empty">No conversations yet. Search a username to start chatting.</p>';
   },error => {
     console.error(error); setText("searchMessage","Conversation list error: " + error.message);
   });
 }
+
+
+/* 24-hour Status: text-only or image with optional caption. Firestore TTL on expiresAt is required for physical cleanup. */
+function loadStatuses() {
+  if (!firebaseReady || !currentUser) return;
+  if (statusUnsubscribe) statusUnsubscribe();
+  const q = query(collection(db,"statuses"),orderBy("createdAt","desc"),limit(100));
+  statusUnsubscribe = onSnapshot(q,snap => {
+    const feed = $("statusFeed"); if (!feed) return;
+    feed.innerHTML = "";
+    const now = Date.now();
+    const active = snap.docs.filter(d => {
+      const x=d.data(); const expiry=x.expiresAt?.toMillis?.();
+      return !expiry || expiry > now;
+    });
+    if (!active.length) { feed.innerHTML='<p class="chat-empty">No active statuses yet.</p>'; return; }
+    active.forEach(d => {
+      const x=d.data(), card=document.createElement("div"); card.className="status-card";
+      if (x.photoURL) { const avatar=document.createElement("img"); avatar.className="status-avatar"; avatar.src=x.photoURL; avatar.alt=""; card.appendChild(avatar); }
+      if (x.mediaURL && x.mediaType === "image") { const img=document.createElement("img"); img.src=x.mediaURL; img.alt="Status photo"; card.appendChild(img); }
+      if (x.mediaURL && x.mediaType === "video") { const videoBadge=document.createElement("div"); videoBadge.className="status-video-badge"; videoBadge.textContent="▶ Video"; card.appendChild(videoBadge); }
+      const name=document.createElement("strong"); name.textContent=x.displayName || (x.username ? "@"+x.username : "ChatBuddy user"); card.appendChild(name);
+      if (x.text) { const caption=document.createElement("div"); caption.className="status-text-preview"; caption.textContent=x.text; card.appendChild(caption); }
+      const time=document.createElement("small"); time.textContent=x.createdAt?.toDate ? x.createdAt.toDate().toLocaleString() : "Just now"; card.appendChild(time);
+      card.tabIndex=0; card.setAttribute("role","button");
+      const viewStatus=()=>{ const viewer=$("statusViewer"), content=$("statusViewerContent"); if(!viewer||!content)return; content.innerHTML=""; if(x.mediaURL && x.mediaType === "image"){const full=document.createElement("img");full.src=x.mediaURL;full.alt="Status photo";full.className="status-viewer-image";content.appendChild(full);} else if(x.mediaURL && x.mediaType === "video"){const video=document.createElement("video");video.src=x.mediaURL;video.controls=true;video.autoplay=true;video.playsInline=true;video.className="status-viewer-video";video.addEventListener("timeupdate",()=>{if(video.currentTime>=30)video.pause();});content.appendChild(video);} const heading=document.createElement("h3");heading.textContent=x.displayName || "ChatBuddy user";content.appendChild(heading);if(x.text){const body=document.createElement("p");body.textContent=x.text;content.appendChild(body);}const stamp=document.createElement("small");stamp.textContent=time.textContent;content.appendChild(stamp);setHidden("statusViewer",false);};
+      card.addEventListener("click",viewStatus); card.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();viewStatus();}});
+      feed.appendChild(card);
+    });
+  },error => { console.error("Status feed:",error); setText("statusMessage","Could not load statuses: "+error.message); });
+}
+$("closeStatusViewer")?.addEventListener("click",()=>setHidden("statusViewer",true));
+$("statusViewer")?.addEventListener("click",e=>{if(e.target.id==="statusViewer")setHidden("statusViewer",true);});
+$("postStatusBtn")?.addEventListener("click", async () => {
+  const button=$("postStatusBtn"), textValue=$("statusTextInput")?.value.trim() || "", imageFile=$("statusImageInput")?.files?.[0] || null, videoFile=$("statusVideoInput")?.files?.[0] || null, file=imageFile || videoFile;
+  if (!currentUser || !currentProfile) { setText("statusMessage","Login and create your username first."); return; }
+  if (!textValue && !file) { setText("statusMessage","Write something or choose a photo/video first."); return; }
+  if (imageFile && (!imageFile.type.startsWith("image/") || imageFile.size > 5*1024*1024)) { setText("statusMessage","Choose an image smaller than 5 MB."); return; }
+  if (videoFile && (!videoFile.type.startsWith("video/") || videoFile.size > 30*1024*1024)) { setText("statusMessage","Choose a video smaller than 30 MB."); return; }
+  if (videoFile) {
+    const validDuration = await new Promise(resolve => { const u=URL.createObjectURL(videoFile), v=document.createElement("video"); v.preload="metadata"; v.src=u; v.onloadedmetadata=()=>{const d=v.duration;URL.revokeObjectURL(u);resolve(Number.isFinite(d)&&d<=30.05);}; v.onerror=()=>{URL.revokeObjectURL(u);resolve(false);}; });
+    if (!validDuration) { setText("statusMessage","Video must be 30 seconds or shorter. Trim it and try again."); return; }
+  }
+  button.disabled=true; setText("statusMessage","Posting status…");
+  try {
+    let mediaURL="";
+    if (file) {
+      const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_");
+      const path=`statusMedia/${currentUser.uid}/${Date.now()}_${safeName}`;
+      const uploaded=await uploadBytes(storageRef(storage,path),file,{contentType:file.type});
+      mediaURL=await getDownloadURL(uploaded.ref);
+    }
+    const now=Date.now();
+    await addDoc(collection(db,"statuses"),{
+      ownerUid:currentUser.uid, username:currentProfile.username || "",
+      displayName:currentProfile.displayName || "ChatBuddy user", photoURL:currentProfile.photoURL || "",
+      text:textValue, mediaURL, mediaType:imageFile ? "image" : (videoFile ? "video" : "text"),
+      createdAt:serverTimestamp(), expiresAt:new Date(now+24*60*60*1000)
+    });
+    $("statusTextInput").value=""; $("statusImageInput").value=""; $("statusVideoInput").value=""; setText("selectedStatusPhoto","No photo or video selected");
+    setHidden("statusComposePanel",true);
+    setText("statusMessage","Status posted. It will expire after 24 hours.");
+  } catch(error) {
+    console.error("Post status:",error);
+    setText("statusMessage","Status failed ("+(error.code || "unknown")+"): "+(error.message || String(error))+". Check Firebase Storage/Firestore setup.");
+  } finally { button.disabled=false; }
+});
 
 /* Private rooms */
 function randomRoomCode() {
@@ -924,7 +1133,10 @@ async function enterRoom(code) {
       const d = item.data(), bubble = document.createElement("div");
       bubble.className = "message-bubble " + (d.senderId === currentUser.uid ? "sent" : "received");
       const p = document.createElement("div"); p.textContent = d.text || "";
-      bubble.appendChild(p); box.appendChild(bubble);
+      const meta = document.createElement("div"); meta.className = "message-meta";
+      const sentAt = d.createdAt?.toDate ? d.createdAt.toDate() : null;
+      meta.textContent = sentAt ? sentAt.toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}) : "Sending…";
+      bubble.append(p,meta); box.appendChild(bubble);
     });
     box.scrollTop = box.scrollHeight;
   },error => {
@@ -940,6 +1152,7 @@ async function sendRoomMessage() {
       senderId:currentUser.uid,text:message,createdAt:serverTimestamp()
     });
     input.value = "";
+    setTyping(false);
   } catch (error) {
     console.error(error); setText("roomStatus","Message not sent: " + error.message);
   }
@@ -951,6 +1164,7 @@ function leaveRoomListeners() {
 }
 
 function closeRealtimeListeners() {
+  stopPresence();
   closeChatView();
   if (conversationUnsubscribe) { conversationUnsubscribe(); conversationUnsubscribe = null; }
   leaveRoomListeners();
